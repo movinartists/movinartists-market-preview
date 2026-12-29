@@ -160,10 +160,10 @@
 <ol class="steps"><li><span class="n mono">STEP 01</span><h3>Join the Movement</h3><p>Sign up and choose your creator tier. Whether you sell products, perform music, or provide creative services, you gain immediate access to our promotion ecosystem.</p></li><li><span class="n mono">STEP 02</span><h3>Upload Your Talent</h3><p>Showcase your work through our SEO-optimized search. From high-quality audio files to artisanal products, every listing is designed for professional visibility.</p></li><li><span class="n mono">STEP 03</span><h3>Receive Built-In Promotion</h3><p>We put your work in front of the right eyes. Your membership includes built-in paid advertising and social media exposure across five major platforms.</p></li><li><span class="n mono">STEP 04</span><h3>Grow Through Collaboration</h3><p>Watch your visibility turn into sustainable opportunity. Join a collaborative community that drives shared traffic and exclusive creative event access.</p></li></ol>
 <div class="builtin"><p class="mono k">BUILT IN PROMOTIONS</p><p class="lede">We don&#x27;t just host your talent—we accelerate it. Your subscription directly funds paid advertising, social media features, and collaborative growth strategies that ensure you&#x27;re never just another listing.</p></div></section>
 <section id="ideas" class="fs"><header class="fh"><p class="mono k">TRANSMISSION 12 // BRING YOUR IDEAS</p><h2 class="xt">BE PART OF <span>THE BLUEPRINT</span></h2><p class=sub>We believe in a creative ecosystem where your voice shapes our platform. Whether it’s a new feature, a community event, or a collaborative vision that drives visibility for all, we invite you to be part of the blueprint. Submit your concept and let’s expand the movement together.</p></header>
-<form class="idea mono" onsubmit="return false"><label>FIRST NAME*<input required></label><label>LAST NAME<input></label>
-<label>CREATOR TYPE*<select><option>PRODUCTS</option><option>MUSIC</option><option>SERVICE</option></select></label><label>EMAIL*<input type="email" required></label>
-<label class="w">MESSAGE*<textarea rows="4"></textarea></label><label class="w">LINK / SOCIAL MEDIA<input></label>
-<button class="pill fill big" type="button" title="Mockup — not connected">SUBMIT</button><span class="mock">MOCKUP · NOT CONNECTED</span></form></section>
+<form class="idea mono" method="post" novalidate><label>FIRST NAME*<input name="first_name" autocomplete="given-name" required></label><label>LAST NAME<input name="last_name" autocomplete="family-name"></label>
+<label>CREATOR TYPE*<select name="creator_type" required><option>PRODUCTS</option><option>MUSIC</option><option>SERVICE</option></select></label><label>EMAIL*<input name="email" type="email" autocomplete="email" required></label>
+<label class="w">MESSAGE*<textarea name="message" rows="4" required></textarea></label><label class="w">LINK / SOCIAL MEDIA<input name="link_social_media"></label>
+<div aria-hidden="true" style="position:absolute;left:-10000px;top:auto;width:1px;height:1px;overflow:hidden"><label>Leave this field empty<input type="text" name="mam_leave_blank" tabindex="-1" autocomplete="off"></label></div><button class="pill fill big" type="submit">SUBMIT</button><span class="mock idea-status" role="status" aria-live="polite" style="font-size:12px;color:var(--cream);line-height:1.6" hidden></span></form></section>
 <section id="events" class="fs"><header class="fh"><p class="mono k">TRANSMISSION 13 // EVENTS</p><h2 class="xt">UPCOMING <span>EVENTS</span></h2></header>
 <div class="noev"><p class="xt">NO EVENTS AT THE MOMENT</p><p class="mono">CHECK BACK OR FOLLOW <a href="https://www.instagram.com/movinartistsnetwork" target="_blank" rel="noopener">@MOVINARTISTSNETWORK</a> FOR THE NEXT DROP.</p></div>
 <p class="mono k igk">FOLLOW US ON INSTAGRAM · #squad4ourlife · @movinartistsnetwork</p>
@@ -214,5 +214,100 @@ document.addEventListener('click', function(e){
 });
 </script>
 <script type="module" src="assets/main.js"></script>
+<script>
+/* Homepage ideas form: sends visitor submissions to Wix Forms. */
+(function(){
+  var form=document.querySelector('#ideas form.idea'); if(!form) return;
+  var CLIENT_ID='70602b7c-bb8d-4c7c-9982-9f67e02b03b8';
+  var FORM_ID='730fcf16-eccd-48c0-b175-922e7934ea64';
+  var button=form.querySelector('button[type="submit"]');
+  var status=form.querySelector('.idea-status');
+  var honey=form.querySelector('[name="mam_leave_blank"]');
+  var keys=['first_name','last_name','creator_type','email','message','link_social_media'];
+  var busy=false, tokens=null, expires=0;
+  function field(k){ return form.querySelector('[name="'+k+'"]'); }
+  function show(kind,text){
+    status.textContent=''; status.hidden=false; status.setAttribute('data-state',kind);
+    status.appendChild(document.createTextNode(text));
+  }
+  function failure(text){
+    show('error',text+' ');
+    var a=document.createElement('a'); a.href='tel:+14012076789'; a.target='_top';
+    a.textContent='(401) 207-6789'; a.style.color='inherit'; a.style.textDecoration='underline';
+    status.appendChild(a); status.appendChild(document.createTextNode('.'));
+  }
+  function success(){ form.reset(); show('success',"SIGNAL RECEIVED — we'll reach back soon."); }
+  async function post(url,body,signal,token){
+    var headers={'Content-Type':'application/json'};
+    if(token) headers.Authorization=token;
+    var r=await fetch(url,{method:'POST',headers:headers,body:JSON.stringify(body),credentials:'omit',signal:signal});
+    if(!r.ok){ var err=new Error('Request failed: '+r.status); err.status=r.status; throw err; }
+    return r.json();
+  }
+  async function token(signal){
+    if(tokens && Date.now()<expires) return tokens.access_token;
+    if(tokens && tokens.refresh_token){
+      try{
+        var renewed=await post('https://www.wixapis.com/oauth2/token',{clientId:CLIENT_ID,grantType:'refresh_token',refreshToken:tokens.refresh_token},signal);
+        if(renewed.access_token){ save(renewed); return tokens.access_token; }
+      }catch(e){ if(signal.aborted) throw e; }
+    }
+    var fresh=await post('https://www.wixapis.com/oauth2/token',{clientId:CLIENT_ID,grantType:'anonymous'},signal);
+    if(!fresh.access_token) throw new Error('No visitor token');
+    save(fresh); return tokens.access_token;
+  }
+  function save(t){ tokens=t; expires=Date.now()+Math.max(0,(t.expires_in||14400)-60)*1000; }
+  form.addEventListener('input',function(e){
+    if(e.target.removeAttribute) e.target.removeAttribute('aria-invalid');
+    if(e.target.setCustomValidity) e.target.setCustomValidity('');
+  });
+  form.addEventListener('submit',async function(e){
+    e.preventDefault();
+    if(busy) return;
+    if(honey.value){ success(); return; }
+    var data={}, invalid=null;
+    keys.forEach(function(k){
+      var el=field(k), v=el.value.trim();
+      el.removeAttribute('aria-invalid');
+      if((el.required && !v) || (k==='email' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v))){
+        el.setAttribute('aria-invalid','true'); if(!invalid) invalid=el;
+      }
+      if(v) data[k]=v;
+    });
+    if(invalid){
+      var msg='Please fill in all required fields.';
+      var em=field('email');
+      if(em.getAttribute('aria-invalid') && em.value.trim()){
+        msg=invalid===em?'Please enter a valid email address.':'Please fill in all required fields and enter a valid email address.';
+      }
+      show('error',msg); invalid.focus({preventScroll:true}); return;
+    }
+    busy=true; button.disabled=true; form.setAttribute('aria-busy','true');
+    show('sending','SENDING…');
+    var controller=new AbortController();
+    var timer=setTimeout(function(){controller.abort();},20000);
+    try{
+      var t=await token(controller.signal);
+      var body={submission:{formId:FORM_ID,submissions:data}};
+      var result;
+      try{
+        result=await post('https://www.wixapis.com/form-submission-service/v4/submissions',body,controller.signal,t);
+      }catch(err){
+        if(err.status!==401) throw err;
+        expires=0;
+        t=await token(controller.signal);
+        result=await post('https://www.wixapis.com/form-submission-service/v4/submissions',body,controller.signal,t);
+      }
+      var sub=result && result.submission;
+      if(!sub || !sub.id || (sub.status!=='CONFIRMED' && sub.status!=='PENDING')) throw new Error('Submission not confirmed');
+      success();
+    }catch(err){
+      failure('The signal did not go through. Please try again or call');
+    }finally{
+      clearTimeout(timer); busy=false; button.disabled=false; form.removeAttribute('aria-busy');
+    }
+  });
+})();
+</script>
 </body>
 </html>
