@@ -1,4 +1,3 @@
-const _asset = (src) => (typeof window !== 'undefined' && window.__ASSETS && window.__ASSETS[src]) || src;
 // Movin' Artists Market — scroll film (Active Theory-style sequence, re-skinned)
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
@@ -36,18 +35,21 @@ const CARDS = [
 ];
 const SCENES = [[0, 'SCN 01 — SIGNAL'], [.09, 'SCN 02 — IGNITION'], [.25, 'SCN 03 — THE MARK'], [.41, 'SCN 04 — SERVICES'], [.75, 'SCN 05 — THE CORE'], [.875, 'SCN 06 — THE MARKET'], [.95, 'SCN 07 — JOIN US']];
 
-// reduced motion: static page
-if (RM) {
-  document.body.classList.add('rm', 'ready');
-  $('#still').hidden = false;
-  $('#still .s-grid').innerHTML = CARDS.slice(0, 6).map(c => `<div><img src="assets/img/${c.img}.webp" alt=""><h3>${c.t.join(' ')}</h3><p class="mono">${c.s}</p></div>`).join('');
-  $('#still .s-plans').innerHTML = $('#plans').innerHTML;
-  throw new Error('reduced-motion: static fallback');
-}
+// static page (reduced motion, or no WebGL / boot failure) — window.__mamStatic lives in index.html
+window.__mamBoot = 'module';
+const goStatic = why => {
+  if (window.__mamStatic) window.__mamStatic(why);
+  else { document.body.classList.add('rm', 'ready'); const st = $('#still'); if (st) st.hidden = false; }
+};
+if (RM) { goStatic('reduced-motion'); throw new Error('reduced-motion: static fallback'); }
 
 // ---------------------------------------------------------------- renderer
 const canvas = $('#gl');
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', preserveDrawingBuffer: CAPTURE });
+const hasGL2 = (() => { try { const c = document.createElement('canvas'); const g = c.getContext('webgl2'); if (!g) return false; const l = g.getExtension('WEBGL_lose_context'); if (l) l.loseContext(); return true; } catch (e) { return false; } })();
+if (!hasGL2) { goStatic('no-webgl2'); throw new Error('WebGL2 unavailable: static fallback'); }
+let renderer;
+try { renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', preserveDrawingBuffer: CAPTURE }); }
+catch (e) { goStatic('webgl-renderer-failed'); throw e; }
 const DPR = CAPTURE ? 1 : Math.min(devicePixelRatio, 1.5);
 renderer.setPixelRatio(DPR);
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -85,8 +87,13 @@ composer.addPass(new OutputPass());
 
 // ---------------------------------------------------------------- loaders
 const tl = new THREE.TextureLoader();
-const loadTex = (u, srgb = true) => new Promise(r => tl.load(_asset(u), t => { if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; r(t); }));
-const loadImg = u => new Promise(r => { const i = new Image(); i.onload = () => r(i); i.src = _asset(u); });
+// never hang: resolve on error (empty texture / 1x1 canvas) and after a timeout
+const blankImg = () => { const c = document.createElement('canvas'); c.width = c.height = 1; return c; };
+const loadTex = (u, srgb = true) => new Promise(r => {
+  const fail = () => r(new THREE.Texture()); const to = setTimeout(fail, 6000);
+  try { tl.load(u, t => { clearTimeout(to); if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; r(t); }, undefined, () => { clearTimeout(to); fail(); }); } catch (e) { clearTimeout(to); fail(); }
+});
+const loadImg = u => new Promise(r => { const i = new Image(); const to = setTimeout(() => r(blankImg()), 6000); i.onload = () => { clearTimeout(to); r(i); }; i.onerror = () => { clearTimeout(to); r(blankImg()); }; i.src = u; });
 
 function radialTex(stops, size = 256) {
   const c = document.createElement('canvas'); c.width = c.height = size; const g = c.getContext('2d');
@@ -483,26 +490,67 @@ function drawMosaic(t, k) {
     for (let a = 0; a < 6; a++) { const an = a * 1.0472 + .5236; mg.lineTo(x + Math.cos(an) * rad, y + Math.sin(an) * rad); }
     mg.fill();
   }
-  // left emblem: ring + real chrome M/A
-  const ecx = sx + sw * (P ? .17 : .1), ecy = sy + sh * .5, er = sh * (P ? .2 : .36);
-  mg.fillStyle = 'rgba(4,4,6,.92)'; mg.beginPath(); mg.arc(ecx, ecy, er * 1.12, 0, 6.283); mg.fill();
-  mg.strokeStyle = '#e2b04a'; mg.lineWidth = Math.max(2, er * .035); mg.beginPath(); mg.arc(ecx, ecy, er, 0, 6.283); mg.stroke();
-  mg.setLineDash([4, 6]); mg.lineWidth = 1; mg.beginPath(); mg.arc(ecx, ecy, er * 1.08, t * .5, t * .5 + 6.283); mg.stroke(); mg.setLineDash([]);
-  if (logoImg) { const lw = er * 1.25, lh = lw * LOGO_AR; mg.drawImage(logoImg, ecx - lw / 2, ecy - lh / 2, lw, lh); }
-  // pixel title, distressed
-  const fs = Math.round(P ? W * .085 : sh * .2);
-  mg.font = `700 ${fs}px Silkscreen`; mg.textBaseline = 'top';
-  const tx = P ? sx + sw * .34 : sx + sw * .19, ty = P ? sy + sh * .1 : sy + sh * .2;
-  mg.fillStyle = 'rgba(255,120,20,.5)'; mg.fillText('// THE', tx - 3, ty); mg.fillText('MARKET', tx - 3, ty + fs * 1.02);
-  mg.fillStyle = '#fff1cf'; mg.fillText('// THE', tx, ty); mg.fillText('MARKET', tx, ty + fs * 1.02);
-  // distress: knock out pixels
-  mg.fillStyle = '#060507';
-  for (let n = 0; n < 110; n++) { const q = hash(n * 9.13 + Math.floor(t * 6) * .37); const q2 = hash(n * 4.7 + 2); const s = 2 + (hash(n * 1.3) * 3 | 0); mg.globalAlpha = .6; mg.fillRect(tx + q * fs * 3.6, ty + q2 * fs * 2.1, s, s); }
-  mg.globalAlpha = 1;
-  mg.font = `400 ${Math.max(10, Math.round(fs * .16))}px "JetBrains Mono"`; mg.fillStyle = '#ffe2a0';
-  const mx = P ? tx : sx + sw * .815, my = P ? ty + fs * 2.4 : sy + sh * .3;
-  mg.fillStyle = 'rgba(4,4,6,.72)'; mg.fillRect(mx - 10, my - 10, fs * 3.2, fs * 1.25); mg.fillStyle = '#ffe2a0';
-  ['OUR HOME FOR LOCAL BRANDS.', 'WHERE SIGNALS TURN INTO', 'PRODUCTS, MERCH & DROPS.', '', 'PROVIDENCE // 41.8240 N'].forEach((l, i) => mg.fillText(l, mx, my + i * fs * .22));
+  const lines = ['OUR HOME FOR LOCAL BRANDS.', 'WHERE SIGNALS TURN INTO', 'PRODUCTS, MERCH & DROPS.', '', 'PROVIDENCE // 41.8240 N'];
+  const drawBadge = (ecx, ecy, er) => {
+    mg.fillStyle = 'rgba(4,4,6,.92)'; mg.beginPath(); mg.arc(ecx, ecy, er * 1.12, 0, 6.283); mg.fill();
+    mg.strokeStyle = '#e2b04a'; mg.lineWidth = Math.max(2, er * .035); mg.beginPath(); mg.arc(ecx, ecy, er, 0, 6.283); mg.stroke();
+    mg.setLineDash([4, 6]); mg.lineWidth = 1; mg.beginPath(); mg.arc(ecx, ecy, er * 1.08, t * .5, t * .5 + 6.283); mg.stroke(); mg.setLineDash([]);
+    if (logoImg) { const lw = er * 1.25, lh = lw * LOGO_AR; mg.drawImage(logoImg, ecx - lw / 2, ecy - lh / 2, lw, lh); }
+  };
+  if (P) {
+    // darken the blue pixel band under the nav so the HUD stays readable
+    const hudH = Math.round(Math.max(78, H * .11));
+    const topFade = mg.createLinearGradient(0, 0, 0, hudH + 28);
+    topFade.addColorStop(0, 'rgba(4,4,6,.94)'); topFade.addColorStop(.7, 'rgba(4,4,6,.7)'); topFade.addColorStop(1, 'rgba(4,4,6,0)');
+    mg.fillStyle = topFade; mg.fillRect(0, 0, W, hudH + 28);
+    // stack: heading, then subtext, then badge — nothing overlaps the honeycomb type
+    const padX = Math.round(W * .055);
+    const fs = Math.round(Math.min(44, Math.max(28, W * .1)));
+    const ty = Math.round(wb + H * .025);
+    const titleGap = Math.round(fs * 1.12);
+    const subFs = Math.max(11, Math.round(Math.min(13, W * .033)));
+    const subLh = Math.round(subFs * 1.65);
+    const afterTitle = ty + titleGap + fs;
+    const subY = afterTitle + Math.round(fs * .32);
+    const subH = lines.length * subLh;
+    const scrimW = W - padX * 2 + 20, scrimH = (subY - ty) + subH + 22, rr = 12;
+    const x0 = padX - 10, y0 = ty - 12;
+    mg.fillStyle = 'rgba(4,4,6,.88)';
+    mg.beginPath();
+    mg.moveTo(x0 + rr, y0); mg.arcTo(x0 + scrimW, y0, x0 + scrimW, y0 + scrimH, rr);
+    mg.arcTo(x0 + scrimW, y0 + scrimH, x0, y0 + scrimH, rr);
+    mg.arcTo(x0, y0 + scrimH, x0, y0, rr); mg.arcTo(x0, y0, x0 + scrimW, y0, rr);
+    mg.closePath(); mg.fill();
+    mg.font = `700 ${fs}px Silkscreen`; mg.textBaseline = 'top';
+    mg.fillStyle = 'rgba(255,120,20,.5)'; mg.fillText('// THE', padX - 2, ty); mg.fillText('MARKET', padX - 2, ty + titleGap);
+    mg.fillStyle = '#fff1cf'; mg.fillText('// THE', padX, ty); mg.fillText('MARKET', padX, ty + titleGap);
+    mg.fillStyle = '#060507';
+    for (let n = 0; n < 110; n++) {
+      const q = hash(n * 9.13 + Math.floor(t * 6) * .37), q2 = hash(n * 4.7 + 2), s = 2 + (hash(n * 1.3) * 3 | 0);
+      mg.globalAlpha = .6; mg.fillRect(padX + q * fs * 3.6, ty + q2 * fs * 2.15, s, s);
+    }
+    mg.globalAlpha = 1;
+    mg.font = `400 ${subFs}px "JetBrains Mono"`; mg.fillStyle = '#ffe2a0';
+    lines.forEach((l, i) => mg.fillText(l, padX, subY + i * subLh));
+    const remainTop = y0 + scrimH + 14, remainBot = H - 80, remainH = Math.max(72, remainBot - remainTop);
+    const er = Math.min(W * .15, remainH * .36);
+    drawBadge(padX + er * 1.15, remainTop + er * 1.15, er);
+  } else {
+    const ecx = sx + sw * .1, ecy = sy + sh * .5, er = sh * .36;
+    drawBadge(ecx, ecy, er);
+    const fs = Math.round(sh * .2);
+    mg.font = `700 ${fs}px Silkscreen`; mg.textBaseline = 'top';
+    const tx = sx + sw * .19, ty = sy + sh * .2;
+    mg.fillStyle = 'rgba(255,120,20,.5)'; mg.fillText('// THE', tx - 3, ty); mg.fillText('MARKET', tx - 3, ty + fs * 1.02);
+    mg.fillStyle = '#fff1cf'; mg.fillText('// THE', tx, ty); mg.fillText('MARKET', tx, ty + fs * 1.02);
+    mg.fillStyle = '#060507';
+    for (let n = 0; n < 110; n++) { const q = hash(n * 9.13 + Math.floor(t * 6) * .37); const q2 = hash(n * 4.7 + 2); const s = 2 + (hash(n * 1.3) * 3 | 0); mg.globalAlpha = .6; mg.fillRect(tx + q * fs * 3.6, ty + q2 * fs * 2.1, s, s); }
+    mg.globalAlpha = 1;
+    const mx = sx + sw * .815, my = sy + sh * .3;
+    mg.font = `400 ${Math.max(10, Math.round(fs * .16))}px "JetBrains Mono"`;
+    mg.fillStyle = 'rgba(4,4,6,.72)'; mg.fillRect(mx - 10, my - 10, fs * 3.2, fs * 1.25); mg.fillStyle = '#ffe2a0';
+    lines.forEach((l, i) => mg.fillText(l, mx, my + i * fs * .22));
+  }
   // scanline + slices during entry
   if (k < .5) { for (let n = 0; n < 10; n++) { const y = hash(n + Math.floor(t * 30)) * H, h = 4 + hash(n * 3) * 30; mg.drawImage(mc, 0, y, W, h, (hash(n * 7 + t) - .5) * 120, y, W, h); } }
 }
@@ -521,10 +569,10 @@ domTL.fromTo('#hero', { opacity: 0 }, { opacity: 1, duration: .03 }, .262)
   .fromTo('#cardIdx', { opacity: 0 }, { opacity: 1, duration: .02 }, .44)
   .to(['#services', '#cardIdx'], { opacity: 0, y: 40, duration: .025 }, .755)
   .fromTo('#mosaic', { opacity: 0 }, { opacity: 1, duration: .012 }, .878)
-  .fromTo('#plans', { opacity: 0 }, { opacity: 1, duration: .02 }, .948)
-  .fromTo('.endhead', { y: 60 }, { y: 0, duration: .03, ease: 'power3.out' }, .948)
-  .fromTo('.tier', { y: 80, opacity: 0, rotateX: 25 }, { y: 0, opacity: 1, rotateX: 0, stagger: .008, duration: .03, ease: 'power3.out' }, .952)
-  .fromTo('#contact', { opacity: 0, y: 20 }, { opacity: 1, y: 0, duration: .02 }, .97);
+  .fromTo('#plans', { autoAlpha: 0 }, { autoAlpha: 1, duration: .02 }, .948)
+  .fromTo('#plans .endhead', { y: 60 }, { y: 0, duration: .03, ease: 'power3.out' }, .948)
+  .fromTo('#plans .tier', { y: 80, opacity: 0, rotateX: 25 }, { y: 0, opacity: 1, rotateX: 0, stagger: .008, duration: .03, ease: 'power3.out' }, .952)
+  .fromTo('#plans #contact', { opacity: 0, y: 20 }, { opacity: 1, y: 0, duration: .02 }, .97);
 
 // ---------------------------------------------------------------- camera path
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
@@ -704,17 +752,28 @@ addEventListener('resize', resize);
 
 // ---------------------------------------------------------------- boot
 let ready = false;
+// each boot step gets a time limit so a slow font/CDN/image can never freeze the loader
+const within = (p, ms = 4000) => Promise.race([Promise.resolve(p).catch(e => console.warn('[boot]', e)), new Promise(r => setTimeout(r, ms))]);
 (async () => {
-  const ldp = $('#ldp'); let n = 0; const tick = () => { n++; ldp.textContent = Math.min(99, n * 20); };
-  await document.fonts.load('900 100px "Big Shoulders Display"'); await document.fonts.load('600 20px "JetBrains Mono"'); await document.fonts.load('400 20px "JetBrains Mono"'); await document.fonts.load('700 40px Silkscreen'); await document.fonts.ready; tick();
-  const lt = await loadTex('assets/chrome-ma-640.png'); logoU.map.value = lt; tick();
-  logoImg = await loadImg('assets/chrome-ma-640.png');
-  await buildBurst(); tick();
-  await buildCards(); tick();
-  resize();
-  // pre-compile
-  renderer.compile(scene, camera);
-  ready = true; ldp.textContent = 100; document.body.classList.add('ready');
+  window.__mamBoot = 'booting';
+  const ldp = $('#ldp'); let n = 0; const tick = () => { n++; if (ldp) ldp.textContent = Math.min(99, n * 20); };
+  try {
+    const fl = f => { try { return document.fonts.load(f); } catch (e) { return null; } };
+    await within(Promise.all([fl('900 100px "Big Shoulders Display"'), fl('600 20px "JetBrains Mono"'), fl('400 20px "JetBrains Mono"'), fl('700 40px Silkscreen')]), 3500);
+    await within(document.fonts && document.fonts.ready, 1500); tick();
+    const lt = await within(loadTex('assets/chrome-ma-640.png'), 4000); if (lt) logoU.map.value = lt; tick();
+    logoImg = (await within(loadImg('assets/chrome-ma-640.png'), 4000)) || blankImg();
+    await within(buildBurst(), 4000); tick();
+    await within(buildCards(), 8000); tick();
+    resize();
+    // pre-compile
+    try { renderer.compile(scene, camera); } catch (e) { console.warn('[boot] compile', e); }
+    if (!burst) throw new Error('particles not built');
+    if (renderer.getContext().isContextLost()) throw new Error('WebGL context lost');
+  } catch (e) { console.error('[boot] falling back to static page', e); goStatic('boot-error'); return; }
+  if (document.body.classList.contains('rm')) return; // failsafe already switched to the static page
+  ready = true; window.__mamBoot = 'ready'; if (ldp) ldp.textContent = 100; document.body.classList.add('ready');
+  setTimeout(() => { const l = $('#loader'); if (l) l.style.display = 'none'; }, 900);
   if (CAPTURE) { $('#loader').style.display = 'none'; window.__frame = (p, t) => update(p, t); window.__ready = true; update(0, 0); return; }
   // smooth scroll → progress (Lenis + ScrollTrigger scrub)
   gsap.registerPlugin(ScrollTrigger);

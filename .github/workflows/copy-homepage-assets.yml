@@ -1,0 +1,85 @@
+name: Copy homepage images and font
+
+# The GitHub connector writes text only. This one-time workflow copies the
+# original binary assets into this repository so the site is self-contained.
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/copy-homepage-assets.yml
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+
+jobs:
+  copy-assets:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Copy and verify original assets
+        run: |
+          cat > /tmp/assets.sha256 <<'EOF'
+          b561e0d0ba0e5deccaa59519bd0f7e158dc09078b2b6dfce72440c264251665a  assets/chrome-ma-640.png
+          a3ff114e0887d0704405c0e14061e0f9a262f74e54fa73b3eaeb10e119c5b9e9  assets/ig/post1.jpg
+          22672d1fb577a0c7ba375869045d974af186fb8d234109536a4ebad02f059f80  assets/ig/post10.jpg
+          34126a809d51ef2f86afb41b0943dec1ca5945ca9c8f6014db2c1fb139770029  assets/ig/post2.jpg
+          272a6218646c446535b88cd0908c63ef50f335c4d2cb24218d4f4fd589a5c664  assets/ig/post3.jpg
+          c12d17e733c1ee427110e102c3ee4c1807839fec8105594bb4eaf658a2843217  assets/ig/post4.jpg
+          fd8c800799f2e63a508691929172f6554a1df170e926ef3a8207d8bd28f62483  assets/ig/post5.jpg
+          fd641b8a8dd1b5b05158e7e6d9327d4b3124fc13635e82234509ff52ab41dc6b  assets/ig/post6.jpg
+          e7408a6b94a993ac5026b9e5404ad12e65a457fbcb72cfa2300e42fce16aaf44  assets/ig/post7.jpg
+          b50ac3d8849dd8506f26f523a97f02e7e7a5392dafc961855df36ee35c5e67fd  assets/ig/post8.jpg
+          9b4dfce4345cb8c5534ce23e48dd7322038a10832a252180d0be32e7359b2a99  assets/ig/post9.jpg
+          649b86ca03be654381eadc47ddc6cf6c7a8d42934e702c172b3f6d144c6d6717  assets/img/entrance.webp
+          184e5cd4e6eaf7892f7cc7ead9c856c9b64b8c07997321bb6feeb5a91d3d7a4f  assets/img/hall.webp
+          ac74b9b87ba3af860d9d3e760a1f4749b1bb7b16943dac65996e40db1e88b145  assets/img/hero.webp
+          9599d314b92fa979b011ce527f668c49a8f1ce626505d9ab9fd58ea6b48d4a90  assets/img/i1.webp
+          90788e1c5af20656c01aea6931ec47e57de7db750109cad1c15ad42572b65402  assets/img/i4.webp
+          34b26adbf3ad96ec669e2eabdeb3e3041d0eb5fae7b629f4750fff08966fc75f  assets/img/i5.webp
+          3c82a9b96637d7d7307a6064bc3f0d5e2965698f532e28558ef59cbb5b98e491  assets/img/i8.webp
+          d1ca00c902ade69799bac7ac282a349bb9722102b4d47f0df58cc9d0ef53ad17  assets/img/lobby.webp
+          22f0253987cc1bfca188940779abac0f815ebfb065462ad171a55ebfc38ce67c  assets/img/lounge.webp
+          e08617e9a9537855b4c3ca050c59ec761db9b5a326aec98937d712c7a6fe2a98  assets/img/market.webp
+          431d590ff6977e68d731cfbaec0a617a35a0cd608649bde834f7dae705cadb99  assets/img/monogram.webp
+          c43f941ef6c8a4f8217e7ffb332fce74f760140a7fd5919f86347e5e2a10b5c9  assets/runic.ttf
+          EOF
+          python3 - <<'PY'
+          import hashlib, pathlib, subprocess
+          base = "https://headless-climcpljizz-movinartistsmarket-1412.wix-site-host.com/"
+          for line in pathlib.Path("/tmp/assets.sha256").read_text().splitlines():
+              expected, name = line.split("  ", 1)
+              p = pathlib.Path(name)
+              if p.exists() and hashlib.sha256(p.read_bytes()).hexdigest() == expected:
+                  continue
+              p.parent.mkdir(parents=True, exist_ok=True)
+              subprocess.run(["curl", "--fail", "--silent", "--show-error", "--location", "--retry", "3", "--compressed", "-o", str(p), base + name], check=True)
+              if hashlib.sha256(p.read_bytes()).hexdigest() != expected:
+                  raise SystemExit("Checksum mismatch: " + name)
+              print("Copied", name)
+          PY
+      - name: Commit assets to main
+        run: |
+          git add assets
+          if ! git diff --cached --quiet; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit -m "Add original homepage images and font"
+            git pull --rebase origin main
+            git push origin HEAD:main
+          fi
+      - name: Enable GitHub Pages from main root
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh api "repos/$GITHUB_REPOSITORY/pages"; then
+            exit 0
+          fi
+          response=$(gh api --method POST "repos/$GITHUB_REPOSITORY/pages" -f build_type=legacy -f 'source[branch]=main' -f 'source[path]=/' 2>&1) || {
+            echo "::warning::GitHub Pages must be enabled by the repository owner: $response"
+            exit 0
+          }
+          echo "$response"
